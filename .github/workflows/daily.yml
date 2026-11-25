@@ -1,0 +1,72 @@
+name: Daily AI development
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: daily-ai-development
+  cancel-in-progress: false
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate one task
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: python3 scripts/daily_agent.py
+      - name: Save proposed patch
+        run: |
+          git add src BACKLOG.md
+          git diff --cached --binary > /tmp/proposed.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proposed-patch
+          path: /tmp/proposed.patch
+  validate:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: proposed-patch
+          path: /tmp/proposal
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Apply and test
+        run: |
+          if [ -s /tmp/proposal/proposed.patch ]; then git apply /tmp/proposal/proposed.patch; fi
+          mvn -B verify
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: proposed-patch
+          path: /tmp/proposal
+      - name: Commit validated proposal
+        run: |
+          if [ ! -s /tmp/proposal/proposed.patch ]; then exit 0; fi
+          git apply --index /tmp/proposal/proposed.patch
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "ai/daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git commit -m 'feat: implement next AI-assisted backlog task'
+          git push origin HEAD
+          echo "Review branch ai/daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} before merging." >> "$GITHUB_STEP_SUMMARY"
