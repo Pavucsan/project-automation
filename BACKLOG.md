@@ -1,5 +1,5 @@
 # Development backlog
-- [ ] Add an in-memory task management REST API with create and list endpoints and tests.
+- [x] Add an in-memory task management REST API with create and list endpoints and tests.
 - [ ] Add task retrieval by ID and missing-task handling.
 - [ ] Add task completion and validation.
 - [ ] Add pagination and filtering.
